@@ -27,6 +27,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import com.civic.grievance.auth.AuthRepository
+import com.civic.grievance.auth.AuthResult
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,6 +58,8 @@ fun SignUpScreen(
     var confirmPasswordVisible by remember { mutableStateOf(false) }
     var acceptedTerms by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Column(
         modifier = Modifier
@@ -202,9 +208,30 @@ fun SignUpScreen(
                 if (validationError != null) {
                     errorMessage = validationError
                 } else {
-                    onAccountCreated()
+                    scope.launch {
+                        isLoading = true
+
+                        when (
+                            val result = AuthRepository().signUp(
+                                fullName = fullName,
+                                email = email,
+                                password = password
+                            )
+                        ) {
+                            AuthResult.Success -> {
+                                isLoading = false
+                                onAccountCreated()
+                            }
+
+                            is AuthResult.Failure -> {
+                                isLoading = false
+                                errorMessage = result.message
+                            }
+                        }
+                    }
                 }
             },
+            enabled = !isLoading,
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(
                 containerColor = Cyan,
@@ -212,7 +239,7 @@ fun SignUpScreen(
             )
         ) {
             Text(
-                text = "CREATE ACCOUNT",
+                text = if (isLoading) "CREATING ACCOUNT..." else "CREATE ACCOUNT",
                 fontWeight = FontWeight.ExtraBold
             )
         }

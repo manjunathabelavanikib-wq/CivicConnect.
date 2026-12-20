@@ -1,5 +1,6 @@
 package com.civic.grievance
 
+import com.google.firebase.auth.FirebaseAuth
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
@@ -36,75 +37,60 @@ import com.civic.grievance.ui.theme.NavyLight
 import com.civic.grievance.ui.theme.Teal
 import com.civic.grievance.auth.AuthRepository
 import com.civic.grievance.auth.LoginViewModel
+import com.civic.grievance.complaint.SubmitGrievanceScreen
+import com.civic.grievance.auth.AuthResult
+import kotlinx.coroutines.launch
+
 
 class MainActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
         setContent {
             CivicConnectTheme {
-                var showSplash by remember {
-                    mutableStateOf(true)
-                }
-                var showReport by remember {
-                    mutableStateOf(false)
-                }
-                var isLoggedIn by remember {
-                    mutableStateOf(false)
-                }
-                var showForgotPassword by remember {
-                    mutableStateOf(false)
-                }
-                var showSignUp by remember {
-                    mutableStateOf(false)
-                }
+                var currentScreen by remember { mutableStateOf("splash") }
+                var selectedCategory by remember { mutableStateOf<String?>(null) }
 
-                if (showSplash) {
-                    SplashScreen(
-                        onFinished = {
-                            isLoggedIn = AuthRepository().hasPersistedSession()
-                            showSplash = false
-                        }
+                when (currentScreen) {
+                    "splash" -> SplashScreen(
+                        onFinished = { currentScreen = "login" }
                     )
-                } else if (!isLoggedIn && showForgotPassword) {
-                    ForgotPasswordScreen(
-                        onBack = {
-                            showForgotPassword = false
-                        }
+
+                    "login" -> LoginScreen(
+                        onLoginSuccess = { currentScreen = "home" },
+                        onSignUp = { currentScreen = "signup" }
                     )
-                } else if (!isLoggedIn && showSignUp) {
-                    SignUpScreen(
-                        onAccountCreated = {
-                            showSignUp = false
-                        },
-                        onLoginClick = {
-                            showSignUp = false
-                        }
+
+                    "signup" -> SignUpScreen(
+                        onAccountCreated = { currentScreen = "login" },
+                        onLoginClick = { currentScreen = "login" }
                     )
-                } else if (!isLoggedIn) {
-                    LoginScreen(
-                        onLoginSuccess = {
-                            isLoggedIn = true
-                        },
-                        onForgotPassword = {
-                            showForgotPassword = true
-                        },
-                        onSignUp = {
-                            showSignUp = true
-                        }
-                    )
-                } else if (showReport) {
-                    ReportIssueScreen(
-                        onBack = {
-                            showReport = false
-                        }
-                    )
-                } else {
-                    CivicConnectHome(
+
+                    "home" -> CivicConnectHome(
                         onReportClick = {
-                            showReport = true
+                            selectedCategory = null
+                            currentScreen = "report"
+                        },
+                        onCategoryClick = { category ->
+                            selectedCategory = category
+                            currentScreen = "report"
+                        },
+                        onProfileClick = {
+                            currentScreen = "profile"
                         }
+                    )
+
+                    "profile" -> ProfileScreen(
+                        onBack = {
+                            currentScreen = "home"
+                        }
+                    )
+
+                    "report" -> ReportIssueScreen(
+                        onBack = { currentScreen = "home" },
+                        initialCategory = selectedCategory
                     )
                 }
             }
@@ -113,8 +99,371 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+fun LoginScreen(
+    onLoginSuccess: () -> Unit,
+    onSignUp: () -> Unit
+) {
+    val viewModel = remember { LoginViewModel() }
+    val state by viewModel.uiState.collectAsState()
+    val errorRed = Color(0xFFFF8A80)
+
+    var showForgotPasswordDialog by remember { mutableStateOf(false) }
+    var resetEmail by remember { mutableStateOf("") }
+    var resetError by remember { mutableStateOf<String?>(null) }
+    var resetSuccess by remember { mutableStateOf(false) }
+    var isResetting by remember { mutableStateOf(false) }
+
+    val resetScope = rememberCoroutineScope()
+    val resetRepository = remember { AuthRepository() }
+
+    LaunchedEffect(Unit) {
+        viewModel.loginSucceeded.collect {
+            onLoginSuccess()
+        }
+    }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
+        focusedLabelColor = Cyan,
+        unfocusedLabelColor = Color.LightGray,
+        focusedBorderColor = Cyan,
+        unfocusedBorderColor = Color.LightGray,
+        cursorColor = Cyan,
+        errorTextColor = Color.White,
+        errorLabelColor = errorRed,
+        errorBorderColor = errorRed,
+        errorCursorColor = errorRed,
+        errorTrailingIconColor = errorRed
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Navy)
+            .safeDrawingPadding()
+            .padding(25.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+
+        Text(
+            "CIVICCONNECT",
+            color = Cyan,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+
+        Spacer(Modifier.height(15.dp))
+
+        Text(
+            "Welcome Back!",
+            color = Color.White,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(Modifier.height(25.dp))
+
+        Text(
+            "Your city. Your voice. Your future.",
+            color = Color.LightGray,
+            fontSize = 13.sp
+        )
+
+        Spacer(Modifier.height(30.dp))
+
+        OutlinedTextField(
+            value = state.identifier,
+            onValueChange = viewModel::onIdentifierChanged,
+            label = { Text("Email or Mobile Number") },
+            singleLine = true,
+            enabled = !state.isLoading,
+            isError = state.identifierError != null,
+            colors = fieldColors
+        )
+
+        Box(
+            modifier = Modifier
+                .height(20.dp)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (state.identifierError != null) {
+                Text(
+                    text = state.identifierError ?: "",
+                    color = errorRed,
+                    fontSize = 12.sp
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        OutlinedTextField(
+            value = state.password,
+            onValueChange = viewModel::onPasswordChanged,
+            label = { Text("Password") },
+            singleLine = true,
+            enabled = !state.isLoading,
+            isError = state.passwordError != null,
+            visualTransformation = if (state.passwordVisible)
+                androidx.compose.ui.text.input.VisualTransformation.None
+            else
+                androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            trailingIcon = {
+                TextButton(
+                    onClick = viewModel::onTogglePasswordVisibility,
+                    enabled = !state.isLoading
+                ) {
+                    Text(
+                        text = if (state.passwordVisible) "\uD83D\uDE48" else "\uD83D\uDC41",
+                        fontSize = 22.sp
+                    )
+                }
+            },
+            colors = fieldColors
+        )
+
+        Box(
+            modifier = Modifier
+                .height(20.dp)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (state.passwordError != null) {
+                Text(
+                    text = state.passwordError ?: "",
+                    color = errorRed,
+                    fontSize = 12.sp
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            TextButton(
+                onClick = {
+                    resetEmail = state.identifier.trim()
+                    resetError = null
+                    resetSuccess = false
+                    showForgotPasswordDialog = true
+                },
+                enabled = !state.isLoading
+            ) {
+                Text(
+                    "Forgot Password?",
+                    color = Cyan,
+                    fontSize = 14.sp
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .height(22.dp)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            if (state.generalError != null) {
+                Text(
+                    text = state.generalError ?: "",
+                    color = errorRed,
+                    fontSize = 12.sp
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        Button(
+            onClick = viewModel::login,
+            enabled = !state.isLoading
+        ) {
+            if (state.isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = Color.White,
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Text("LOGIN")
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = "Don't have an account?",
+                color = Color.LightGray,
+                fontSize = 13.sp
+            )
+
+            TextButton(
+                onClick = onSignUp,
+                enabled = !state.isLoading
+            ) {
+                Text(
+                    text = "Sign Up",
+                    color = Teal,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+
+    // FORGOT PASSWORD DIALOG
+
+    if (showForgotPasswordDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!isResetting) {
+                    showForgotPasswordDialog = false
+                }
+            },
+            title = {
+                Text(
+                    if (resetSuccess)
+                        "RESET EMAIL SENT"
+                    else
+                        "RESET PASSWORD"
+                )
+            },
+            text = {
+                Column {
+                    if (resetSuccess) {
+                        Text(
+                            "If this email is registered, Firebase has sent a password reset link. Check your inbox and spam folder."
+                        )
+                    } else {
+                        Text("Enter your registered email address.")
+
+                        Spacer(Modifier.height(12.dp))
+
+                        OutlinedTextField(
+                            value = resetEmail,
+                            onValueChange = {
+                                resetEmail = it
+                                resetError = null
+                            },
+                            label = {
+                                Text("Email Address")
+                            },
+                            singleLine = true,
+                            enabled = !isResetting,
+                            isError = resetError != null
+                        )
+
+                        if (resetError != null) {
+                            Spacer(Modifier.height(6.dp))
+
+                            Text(
+                                text = resetError.orEmpty(),
+                                color = errorRed,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (resetSuccess) {
+                    TextButton(
+                        onClick = {
+                            showForgotPasswordDialog = false
+                        }
+                    ) {
+                        Text("OK")
+                    }
+                } else {
+                    Button(
+                        enabled = !isResetting,
+                        onClick = {
+                            val cleanedEmail = resetEmail.trim()
+
+                            when {
+                                cleanedEmail.isEmpty() -> {
+                                    resetError =
+                                        "Please enter your email address."
+                                }
+
+                                !android.util.Patterns.EMAIL_ADDRESS
+                                    .matcher(cleanedEmail)
+                                    .matches() -> {
+                                    resetError =
+                                        "Please enter a valid email address."
+                                }
+
+                                else -> {
+                                    resetScope.launch {
+                                        isResetting = true
+                                        resetError = null
+
+                                        try {
+                                            when (
+                                                val result =
+                                                    resetRepository.sendPasswordReset(
+                                                        cleanedEmail
+                                                    )
+                                            ) {
+                                                AuthResult.Success -> {
+                                                    resetSuccess = true
+                                                }
+
+                                                is AuthResult.Failure -> {
+                                                    resetError = result.message
+                                                }
+                                            }
+                                        } catch (e: Exception) {
+                                            resetError =
+                                                e.message ?: "Something went wrong."
+                                        } finally {
+                                            isResetting = false
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    ) {
+                        if (isResetting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text("SEND RESET LINK")
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                if (!resetSuccess) {
+                    TextButton(
+                        enabled = !isResetting,
+                        onClick = {
+                            showForgotPasswordDialog = false
+                        }
+                    ) {
+                        Text("CANCEL")
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
 fun CivicConnectHome(
-    onReportClick: () -> Unit
+    onReportClick: () -> Unit,
+    onCategoryClick: (String) -> Unit = {},
+    onProfileClick: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -137,7 +486,6 @@ fun CivicConnectHome(
             Row(
                 verticalAlignment = Alignment.CenterVertically
             ) {
-
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -171,7 +519,7 @@ fun CivicConnectHome(
                     )
 
                     Text(
-                        "SMART CITY • SMART CITIZENS",
+                        "SMART CITY  SMART CITIZENS",
                         color = Muted,
                         fontSize = 9.sp,
                         letterSpacing = 1.sp
@@ -188,7 +536,7 @@ fun CivicConnectHome(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        "◎",
+                        "?",
                         fontSize = 25.sp,
                         color = Navy
                     )
@@ -202,7 +550,7 @@ fun CivicConnectHome(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "⌖",
+                    "?",
                     color = Teal,
                     fontSize = 21.sp
                 )
@@ -234,7 +582,7 @@ fun CivicConnectHome(
                         .padding(horizontal = 11.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        "● LIVE",
+                        "? LIVE",
                         color = Teal,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold
@@ -393,7 +741,7 @@ fun CivicConnectHome(
                 }
 
                 Text(
-                    "EXPLORE  →",
+                    "EXPLORE  ?",
                     color = Teal,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
@@ -407,21 +755,23 @@ fun CivicConnectHome(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 SmartServiceCard(
-                    "▥",
+                    "?",
                     "Road Damage",
                     "Roads & potholes",
                     Color(0xFFE7EEFF),
                     Color(0xFF536DCE),
-                    Modifier.weight(1f)
+                    Modifier.weight(1f),
+                    onClick = { onCategoryClick("Road Damage") }
                 )
 
                 SmartServiceCard(
-                    "▤",
+                    "?",
                     "Garbage",
                     "Waste management",
                     Color(0xFFFFEFE5),
                     Color(0xFFDC8C4E),
-                    Modifier.weight(1f)
+                    Modifier.weight(1f),
+                    onClick = { onCategoryClick("Garbage") }
                 )
             }
 
@@ -436,16 +786,18 @@ fun CivicConnectHome(
                     "Leaks & drainage",
                     Color(0xFFE3F5FF),
                     Color(0xFF2999CC),
-                    Modifier.weight(1f)
+                    Modifier.weight(1f),
+                    onClick = { onCategoryClick("Water Issues") }
                 )
 
                 SmartServiceCard(
-                    "✧",
+                    "?",
                     "Streetlights",
                     "Public lighting",
                     Color(0xFFFFF5DC),
                     Color(0xFFD4A52D),
-                    Modifier.weight(1f)
+                    Modifier.weight(1f),
+                    onClick = { onCategoryClick("Streetlights") }
                 )
             }
 
@@ -475,7 +827,7 @@ fun CivicConnectHome(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                "↗",
+                                "?",
                                 color = Teal,
                                 fontSize = 25.sp,
                                 fontWeight = FontWeight.Bold
@@ -502,7 +854,7 @@ fun CivicConnectHome(
                         }
 
                         Text(
-                            "→",
+                            "?",
                             color = Teal,
                             fontSize = 23.sp
                         )
@@ -537,7 +889,7 @@ fun CivicConnectHome(
             Spacer(Modifier.height(20.dp))
 
             Text(
-                "POWERED BY CITIZENS  •  BUILT FOR BETTER CITIES",
+                "POWERED BY CITIZENS  |  BUILT FOR BETTER CITIES",
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
                 color = Muted,
@@ -565,14 +917,15 @@ fun CivicConnectHome(
             verticalAlignment = Alignment.CenterVertically
         ) {
 
-            FuturisticNavItem("⌂", "Home", true)
-            FuturisticNavItem("+", "Report", false)
-            FuturisticNavItem("▤", "My Issues", false)
-            FuturisticNavItem("○", "Profile", false)
+            FuturisticNavItem("H", "Home", true)
+            FuturisticNavItem("R", "Report", false, onClick = onReportClick)
+            FuturisticNavItem("M", "My Issues", false)
+            FuturisticNavItem("?", "Profile", false, onClick = onProfileClick)
         }
     }
-}
 
+
+}
 @Composable
 fun SkylineBuilding(
     buildingHeight: androidx.compose.ui.unit.Dp,
@@ -618,11 +971,12 @@ fun SmartServiceCard(
     subtitle: String,
     tint: Color,
     accent: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit = {}
 ) {
     Card(
         modifier = modifier
-            .clickable { },
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(19.dp),
         colors = CardDefaults.cardColors(
             containerColor = Color.White
@@ -669,7 +1023,7 @@ fun SmartServiceCard(
             Spacer(Modifier.height(5.dp))
 
             Text(
-                "EXPLORE →",
+                "EXPLORE ?",
                 color = accent,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold
@@ -682,14 +1036,15 @@ fun SmartServiceCard(
 fun FuturisticNavItem(
     symbol: String,
     label: String,
-    selected: Boolean
+    selected: Boolean,
+    onClick: () -> Unit = {}
 ) {
     val color = if (selected) Teal else Muted
 
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .clickable { }
+            .clickable(onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -712,49 +1067,18 @@ fun FuturisticNavItem(
     }
 }
 @Composable
-fun ReportIssueScreen(onBack: () -> Unit)
-{
-    var selectedCategory by remember {
-        mutableStateOf("Road Damage")
-    }
-    Text(
-        "01  SELECT CATEGORY",
-        color = Navy,
-        fontSize = 16.sp,
-        fontWeight = FontWeight.ExtraBold
+fun ReportIssueScreen(
+    onBack: () -> Unit,
+    initialCategory: String? = null
+) {
+    SubmitGrievanceScreen(
+        onBack = onBack,
+        initialCategory = initialCategory
     )
-
-    Spacer(Modifier.height(15.dp))
-
-    Column(
-
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Background)
-            .safeDrawingPadding()
-            .padding(20.dp)
-    ) {
-
-        Button(onClick = onBack) {
-            Text("← Back to Home")
-        }
-
-        Spacer(Modifier.height(25.dp))
-
-        Text(
-            "REPORT AN ISSUE",
-            color = Navy,
-            fontSize = 25.sp,
-            fontWeight = FontWeight.ExtraBold
-        )
-
-        Text(
-            "Help us build a better city.",
-            color = Muted,
-            fontSize = 14.sp
-        )
-    }
 }
+
+
+
 @Composable
 fun LoginScreen(
     onLoginSuccess: () -> Unit,
@@ -789,9 +1113,9 @@ fun LoginScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Navy)
+            .background(Background)
             .safeDrawingPadding()
-            .padding(25.dp),
+            .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -866,7 +1190,7 @@ fun LoginScreen(
                     enabled = !state.isLoading
                 ) {
                     Text(
-                        text = if (state.passwordVisible) "🙈" else "👁️",
+                        text = if (state.passwordVisible) "\uD83D\uDE48" else "\uD83D\uDC41",
                         fontSize = 22.sp
                     )
                 }
@@ -1021,3 +1345,136 @@ fun ForgotPasswordScreen(onBack: () -> Unit) {
         }
     }
 }
+@Composable
+fun ProfileScreen(
+    onBack: () -> Unit
+) {
+    val user = FirebaseAuth.getInstance().currentUser
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Background)
+            .padding(20.dp)
+    ) {
+
+        // HEADER
+        Text(
+            text = "My Profile",
+            color = Navy,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Text(
+            text = "Manage your account",
+            color = Muted,
+            fontSize = 14.sp
+        )
+
+        Spacer(modifier = Modifier.height(30.dp))
+
+        // PROFILE AVATAR
+        Box(
+            modifier = Modifier
+                .size(100.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFE0F7F7)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = user?.displayName
+                    ?.firstOrNull()
+                    ?.uppercase() ?: "U",
+                color = Teal,
+                fontSize = 40.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Text(
+            text = user?.displayName ?: "CivicConnect User",
+            color = Navy,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Text(
+            text = "Citizen Account",
+            color = Teal,
+            fontSize = 14.sp
+        )
+
+        Spacer(modifier = Modifier.height(30.dp))
+
+        // ACCOUNT DETAILS
+        Text(
+            text = "ACCOUNT INFORMATION",
+            color = Teal,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = Color.White
+            )
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp)
+            ) {
+
+                Text(
+                    text = "Email Address",
+                    color = Muted,
+                    fontSize = 13.sp
+                )
+
+                Text(
+                    text = user?.email ?: "Not available",
+                    color = Navy,
+                    fontSize = 16.sp
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Text(
+                    text = "Mobile Number",
+                    color = Muted,
+                    fontSize = 13.sp
+                )
+
+                Text(
+                    text = user?.phoneNumber ?: "Not linked",
+                    color = Navy,
+                    fontSize = 16.sp
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(30.dp))
+
+        // BACK BUTTON
+        Button(
+            onClick = onBack,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Teal
+            ),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text(
+                text = "Back to Home",
+                color = Color.White
+            )
+        }
+    }
+}
+
+

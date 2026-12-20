@@ -1,9 +1,11 @@
 package com.civic.grievance.auth
 
+import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import kotlinx.coroutines.tasks.await
+import android.util.Patterns
 import java.io.IOException
 
 sealed class AuthResult {
@@ -79,4 +81,84 @@ class AuthRepository(
             false
         }
     }
+    suspend fun signUp(
+        fullName: String,
+        email: String,
+        password: String
+    ): AuthResult {
+        return try {
+            val result = firebaseAuth()
+                .createUserWithEmailAndPassword(email.trim(), password)
+                .await()
+
+            val profile = UserProfileChangeRequest.Builder()
+                .setDisplayName(fullName.trim())
+                .build()
+
+            result.user?.updateProfile(profile)?.await()
+
+            AuthResult.Success
+
+        } catch (error: Exception) {
+            when {
+                error.message?.contains("already in use", true) == true ->
+                    AuthResult.Failure("This email is already registered.")
+
+                error.message?.contains("network", true) == true ->
+                    AuthResult.Failure("Network error. Please try again.")
+
+                else ->
+                    AuthResult.Failure(
+                        error.localizedMessage
+                            ?: "Account creation failed. Please try again."
+                    )
+            }
+        }
+    }
+    suspend fun sendPasswordReset(email: String): AuthResult {
+        if (!isFirebaseReady()) {
+            return AuthResult.Failure(
+                "Authentication is not configured yet."
+            )
+        }
+
+        val cleaned = email.trim()
+
+        if (cleaned.isEmpty()) {
+            return AuthResult.Failure(
+                "Please enter your registered email address."
+            )
+        }
+
+        if (!Patterns.EMAIL_ADDRESS.matcher(cleaned).matches()) {
+            return AuthResult.Failure(
+                "Please enter a valid email address."
+            )
+        }
+
+        return try {
+            firebaseAuth()
+                .sendPasswordResetEmail(cleaned)
+                .await()
+
+            AuthResult.Success
+
+        } catch (_: FirebaseAuthInvalidUserException) {
+            AuthResult.Success
+
+        } catch (_: FirebaseAuthInvalidCredentialsException) {
+            AuthResult.Failure("Please enter a valid email address.")
+
+        } catch (_: IOException) {
+            AuthResult.Failure(
+                "Network error. Please check your connection and try again."
+            )
+
+        } catch (_: Exception) {
+            AuthResult.Failure(
+                "Could not send the reset email. Please try again."
+            )
+        }
+    }
 }
+
