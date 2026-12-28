@@ -2,6 +2,8 @@ package com.civic.grievance.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.civic.grievance.i18n.CitizenStrings
+import com.civic.grievance.i18n.EnglishCitizenStrings
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -55,13 +57,13 @@ class LoginViewModel : ViewModel() {
         _uiState.update { it.copy(passwordVisible = !it.passwordVisible) }
     }
 
-    fun login() {
+    fun login(strings: CitizenStrings = EnglishCitizenStrings) {
         val current = _uiState.value
         if (current.isLoading) {
             return
         }
 
-        val errors = LoginValidator.validate(current.identifier, current.password)
+        val errors = LoginValidator.validate(current.identifier, current.password, strings)
         if (!LoginValidator.isValid(errors)) {
             _uiState.update {
                 it.copy(
@@ -76,7 +78,7 @@ class LoginViewModel : ViewModel() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, generalError = null) }
 
-            when (val result = authRepository.signIn(current.identifier.trim(), current.password)) {
+            when (val result = authRepository.signIn(current.identifier.trim(), current.password, strings)) {
                 AuthResult.Success -> {
                     _uiState.update { it.copy(isLoading = false) }
                     _loginSucceeded.emit(Unit)

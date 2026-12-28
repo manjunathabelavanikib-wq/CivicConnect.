@@ -1,0 +1,184 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.role in ["admin", "super_admin"];
+    }
+
+    // ADMIN REGISTRATION REQUESTS
+    match /adminRegistrationRequests/{requestId} {
+
+      allow create: if signedIn()
+        && request.auth.uid == requestId
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == "Pending"
+        && request.resource.data.keys().hasOnly([
+          "uid",
+          "fullName",
+          "email",
+          "status",
+          "requestedAt"
+        ]);
+
+      allow get: if signedIn()
+        && (request.auth.uid == requestId || isAdmin());
+
+      allow list: if isAdmin();
+
+      // Only trusted backend approval is allowed.
+      allow update, delete: if false;
+    }
+
+    // CITIZEN COMPLAINTS
+    match /complaints/{complaintId} {
+
+      // Citizens can read their complaints.
+      // Approved admins can read all complaints.
+      allow read: if signedIn()
+        && (
+          resource.data.userId == request.auth.uid
+          || isAdmin()
+        );
+
+      // Citizens can submit complaints.
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.complaintId == complaintId
+        && request.resource.data.status == "Pending"
+        && request.resource.data.priority in [
+          "CRITICAL",
+          "HIGH",
+          "MEDIUM",
+          "LOW"
+        ];
+
+      // Preserve citizen update permission, without allowing priority or resolution photo modification.
+      allow update: if signedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.complaintId == complaintId
+        && request.resource.data.status == "Pending"
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["priority", "resolutionImageUrl"]);
+
+      // Admins can update complaint progress.
+      allow update: if isAdmin()
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.complaintId == complaintId
+        && request.resource.data.status in [
+          "Pending",
+          "In Progress",
+          "Resolved"
+        ]
+        && request.resource.data.diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            "status",
+            "adminResponse",
+            "assignedDepartment",
+            "resolutionImageUrl",
+            "updatedAt"
+          ])
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(["resolutionImageUrl"])
+          || request.resource.data.resolutionImageUrl is string
+        );
+
+      allow delete: if false;
+
+      // TIMESTAMPED STATUS HISTORY
+      match /statusHistory/{historyId} {
+
+        function complaintDoc() {
+          return get(/databases/$(database)/documents/complaints/$(complaintId));
+        }
+
+        function complaintExists() {
+          return exists(/databases/$(database)/documents/complaints/$(complaintId));
+        }
+
+        function complaintAfter() {
+          return getAfter(/databases/$(database)/documents/complaints/$(complaintId));
+        }
+
+        function complaintExistsAfter() {
+          return existsAfter(/databases/$(database)/documents/complaints/$(complaintId));
+        }
+
+        // Citizens can read history only for their own complaints.
+        // Approved admins can read history for any complaint.
+        allow read: if signedIn()
+          && (
+            isAdmin()
+            || (complaintExists() && complaintDoc().data.userId == request.auth.uid)
+          );
+
+        // Citizens can create only the initial Pending entry atomically
+        // with their own newly created complaint.
+        allow create: if signedIn()
+          && historyId == "initial"
+          && complaintExistsAfter()
+          && complaintAfter().data.userId == request.auth.uid
+          && complaintAfter().data.complaintId == complaintId
+          && complaintAfter().data.status == "Pending"
+          && !complaintExists()
+          && request.resource.data.keys().hasOnly([
+            "status",
+            "adminResponse",
+            "timestamp",
+            "adminUserId",
+            "updatedBy",
+            "updatedByRole",
+            "assignedDepartment"
+          ])
+          && request.resource.data.status == "Pending"
+          && request.resource.data.adminResponse == ""
+          && request.resource.data.adminUserId == ""
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.updatedByRole == "citizen"
+          && request.resource.data.assignedDepartment is string
+          && request.resource.data.assignedDepartment == complaintAfter().data.get("assignedDepartment", "")
+          && request.resource.data.timestamp == request.time;
+
+        // Only approved admins can create subsequent history entries for
+        // an existing complaint, matching the updated complaint state.
+        allow create: if isAdmin()
+          && historyId != "initial"
+          && complaintExists()
+          && complaintExistsAfter()
+          && request.resource.data.keys().hasOnly([
+            "status",
+            "adminResponse",
+            "timestamp",
+            "adminUserId",
+            "updatedBy",
+            "updatedByRole",
+            "assignedDepartment"
+          ])
+          && request.resource.data.status in [
+            "Pending",
+            "In Progress",
+            "Resolved"
+          ]
+          && request.resource.data.status == complaintAfter().data.status
+          && request.resource.data.adminResponse is string
+          && request.resource.data.adminResponse == complaintAfter().data.get("adminResponse", "")
+          && request.resource.data.adminUserId == request.auth.uid
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.updatedByRole == request.auth.token.role
+          && request.resource.data.assignedDepartment is string
+          && request.resource.data.assignedDepartment == complaintAfter().data.get("assignedDepartment", "")
+          && request.resource.data.timestamp == request.time;
+
+        // Status history is an immutable audit log.
+        allow update, delete: if false;
+      }
+    }
+  }
+}

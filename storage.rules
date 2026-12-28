@@ -1,0 +1,29 @@
+﻿rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.role in ["admin", "super_admin"];
+    }
+
+    match /complaints/{userId}/{fileName} {
+
+      // Citizens can view their own photos.
+      // Approved admins can view all complaint photos.
+      allow read: if request.auth != null
+        && (
+          request.auth.uid == userId
+          || isAdmin()
+        );
+
+      // Citizens can upload their own complaint images.
+      allow write: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource != null
+        && request.resource.size < 8 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+  }
+}

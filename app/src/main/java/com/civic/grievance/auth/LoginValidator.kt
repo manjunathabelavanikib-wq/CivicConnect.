@@ -1,6 +1,8 @@
 package com.civic.grievance.auth
 
 import android.util.Patterns
+import com.civic.grievance.i18n.CitizenStrings
+import com.civic.grievance.i18n.EnglishCitizenStrings
 
 data class LoginFieldErrors(
     val identifierError: String? = null,
@@ -9,36 +11,40 @@ data class LoginFieldErrors(
 
 object LoginValidator {
 
-    fun validate(identifierRaw: String, passwordRaw: String): LoginFieldErrors {
+    fun validate(
+        identifierRaw: String,
+        passwordRaw: String,
+        strings: CitizenStrings = EnglishCitizenStrings
+    ): LoginFieldErrors {
         val identifier = identifierRaw.trim()
         val password = passwordRaw
 
         if (identifier.isEmpty() && password.isEmpty()) {
             return LoginFieldErrors(
-                identifierError = "Please enter your email/mobile number and password.",
-                passwordError = "Please enter your email/mobile number and password."
+                identifierError = strings.enterEmailAndPasswordError,
+                passwordError = strings.enterEmailAndPasswordError
             )
         }
 
         if (identifier.isEmpty()) {
             return LoginFieldErrors(
-                identifierError = "Please enter your email or mobile number."
+                identifierError = strings.enterEmailOrMobileError
             )
         }
 
         if (password.isEmpty()) {
             return LoginFieldErrors(
-                passwordError = "Please enter your password."
+                passwordError = strings.enterPasswordError
             )
         }
 
         return when {
             looksLikeEmail(identifier) && !isValidEmail(identifier) ->
-                LoginFieldErrors(identifierError = "Please enter a valid email address.")
+                LoginFieldErrors(identifierError = strings.validEmailError)
             looksLikeMobile(identifier) && !isValidIndianMobile(identifier) ->
-                LoginFieldErrors(identifierError = "Please enter a valid 10-digit mobile number.")
+                LoginFieldErrors(identifierError = strings.validMobileError)
             !looksLikeEmail(identifier) && !looksLikeMobile(identifier) ->
-                LoginFieldErrors(identifierError = "Please enter a valid email address.")
+                LoginFieldErrors(identifierError = strings.validEmailError)
             else -> LoginFieldErrors()
         }
     }

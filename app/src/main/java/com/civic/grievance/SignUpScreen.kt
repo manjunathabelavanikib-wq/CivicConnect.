@@ -30,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import com.civic.grievance.auth.AuthRepository
 import com.civic.grievance.auth.AuthResult
+import com.civic.grievance.i18n.CitizenStrings
+import com.civic.grievance.i18n.citizenStrings
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +51,7 @@ fun SignUpScreen(
     onAccountCreated: () -> Unit,
     onLoginClick: () -> Unit
 ) {
+    val strings = citizenStrings()
     var fullName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var mobileNumber by remember { mutableStateOf("") }
@@ -82,7 +85,7 @@ fun SignUpScreen(
         Spacer(Modifier.height(12.dp))
 
         Text(
-            text = "Create Account",
+            text = strings.createAccountTitle,
             color = Color.White,
             fontSize = 24.sp,
             fontWeight = FontWeight.Bold
@@ -91,7 +94,7 @@ fun SignUpScreen(
         Spacer(Modifier.height(8.dp))
 
         Text(
-            text = "Join your city. Make your voice count.",
+            text = strings.signUpTagline,
             color = Color.LightGray,
             fontSize = 13.sp
         )
@@ -104,7 +107,7 @@ fun SignUpScreen(
                 fullName = it
                 errorMessage = ""
             },
-            label = "Full Name"
+            label = strings.fullNameLabel
         )
 
         Spacer(Modifier.height(12.dp))
@@ -115,7 +118,7 @@ fun SignUpScreen(
                 email = it
                 errorMessage = ""
             },
-            label = "Email Address",
+            label = strings.emailAddressLabel,
             keyboardType = KeyboardType.Email
         )
 
@@ -127,7 +130,7 @@ fun SignUpScreen(
                 mobileNumber = it.filter { character -> character.isDigit() || character == '+' }
                 errorMessage = ""
             },
-            label = "Mobile Number",
+            label = strings.mobileNumberLabel,
             keyboardType = KeyboardType.Phone
         )
 
@@ -139,10 +142,12 @@ fun SignUpScreen(
                 password = it
                 errorMessage = ""
             },
-            label = "Password",
+            label = strings.passwordLabel,
             isPassword = true,
             passwordVisible = passwordVisible,
-            onTogglePassword = { passwordVisible = !passwordVisible }
+            onTogglePassword = { passwordVisible = !passwordVisible },
+            showLabel = strings.show,
+            hideLabel = strings.hide
         )
 
         Spacer(Modifier.height(12.dp))
@@ -153,10 +158,12 @@ fun SignUpScreen(
                 confirmPassword = it
                 errorMessage = ""
             },
-            label = "Confirm Password",
+            label = strings.confirmPasswordLabel,
             isPassword = true,
             passwordVisible = confirmPasswordVisible,
-            onTogglePassword = { confirmPasswordVisible = !confirmPasswordVisible }
+            onTogglePassword = { confirmPasswordVisible = !confirmPasswordVisible },
+            showLabel = strings.show,
+            hideLabel = strings.hide
         )
 
         Spacer(Modifier.height(8.dp))
@@ -178,7 +185,7 @@ fun SignUpScreen(
                 )
             )
             Text(
-                text = "I accept the Terms and Conditions",
+                text = strings.acceptTermsText,
                 color = Color.White,
                 fontSize = 13.sp
             )
@@ -203,7 +210,8 @@ fun SignUpScreen(
                     mobileNumber = mobileNumber,
                     password = password,
                     confirmPassword = confirmPassword,
-                    acceptedTerms = acceptedTerms
+                    acceptedTerms = acceptedTerms,
+                    strings = strings
                 )
                 if (validationError != null) {
                     errorMessage = validationError
@@ -215,7 +223,8 @@ fun SignUpScreen(
                             val result = AuthRepository().signUp(
                                 fullName = fullName,
                                 email = email,
-                                password = password
+                                password = password,
+                                strings = strings
                             )
                         ) {
                             AuthResult.Success -> {
@@ -239,7 +248,7 @@ fun SignUpScreen(
             )
         ) {
             Text(
-                text = if (isLoading) "CREATING ACCOUNT..." else "CREATE ACCOUNT",
+                text = if (isLoading) strings.creatingAccountButton else strings.createAccountButton,
                 fontWeight = FontWeight.ExtraBold
             )
         }
@@ -251,13 +260,13 @@ fun SignUpScreen(
             horizontalArrangement = Arrangement.Center
         ) {
             Text(
-                text = "Already have an account?",
+                text = strings.alreadyHaveAccount,
                 color = Color.LightGray,
                 fontSize = 13.sp
             )
             TextButton(onClick = onLoginClick) {
                 Text(
-                    text = "Login",
+                    text = strings.loginLink,
                     color = Teal,
                     fontWeight = FontWeight.Bold
                 )
@@ -274,7 +283,9 @@ private fun SignUpField(
     keyboardType: KeyboardType = KeyboardType.Text,
     isPassword: Boolean = false,
     passwordVisible: Boolean = false,
-    onTogglePassword: () -> Unit = {}
+    onTogglePassword: () -> Unit = {},
+    showLabel: String = "Show",
+    hideLabel: String = "Hide"
 ) {
     OutlinedTextField(
         value = value,
@@ -292,7 +303,7 @@ private fun SignUpField(
             {
                 TextButton(onClick = onTogglePassword) {
                     Text(
-                        text = if (passwordVisible) "Hide" else "Show",
+                        text = if (passwordVisible) hideLabel else showLabel,
                         color = Cyan,
                         fontSize = 12.sp
                     )
@@ -319,22 +330,23 @@ private fun validateSignUp(
     mobileNumber: String,
     password: String,
     confirmPassword: String,
-    acceptedTerms: Boolean
+    acceptedTerms: Boolean,
+    strings: CitizenStrings
 ): String? {
     val digitsOnly = mobileNumber.filter { it.isDigit() }
 
     return when {
-        fullName.isBlank() -> "Please enter your full name."
-        email.isBlank() -> "Please enter your email address."
+        fullName.isBlank() -> strings.enterFullNameError
+        email.isBlank() -> strings.enterEmailError
         !Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches() ->
-            "Please enter a valid email address."
-        mobileNumber.isBlank() -> "Please enter your mobile number."
-        digitsOnly.length < 10 -> "Please enter a valid mobile number."
-        password.isBlank() -> "Please create a password."
-        password.length < 6 -> "Password must be at least 6 characters."
-        confirmPassword.isBlank() -> "Please confirm your password."
-        password != confirmPassword -> "Passwords do not match."
-        !acceptedTerms -> "Please accept the Terms and Conditions."
+            strings.validEmailError
+        mobileNumber.isBlank() -> strings.enterMobileError
+        digitsOnly.length < 10 -> strings.validMobileError
+        password.isBlank() -> strings.createPasswordError
+        password.length < 6 -> strings.passwordLengthError
+        confirmPassword.isBlank() -> strings.confirmPasswordError
+        password != confirmPassword -> strings.passwordsMismatchError
+        !acceptedTerms -> strings.acceptTermsError
         else -> null
     }
 }

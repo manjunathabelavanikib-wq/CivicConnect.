@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">PublicGrievanceSystem</string>
+    <string name="civic_connect_brand_civic">Civic</string>
+    <string name="civic_connect_brand_connect">Connect</string>
+    <string name="civic_connect_logo_description">CivicConnect Logo</string>
+    <string name="civic_connect_shield_description">Verified Shield Badge</string>
 </resources>

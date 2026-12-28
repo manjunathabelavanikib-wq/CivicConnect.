@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.civic.grievance.i18n.citizenStrings
 import com.civic.grievance.ui.theme.Cyan
 import com.civic.grievance.ui.theme.Navy
 import com.civic.grievance.ui.theme.NavyLight
@@ -47,6 +48,7 @@ import kotlinx.coroutines.delay
 fun SplashScreen(
     onFinished: () -> Unit
 ) {
+    val strings = citizenStrings()
     var startAnimation by remember { mutableStateOf(false) }
 
     val logoScale by animateFloatAsState(
@@ -139,7 +141,7 @@ fun SplashScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Your city. Your voice. Your future.",
+                text = strings.brandTagline,
                 color = Cyan,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
